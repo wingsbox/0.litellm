@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>模型配置 · LLM Gateway</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+.tab-bar { display:flex; gap:0; margin-bottom:20px; border-bottom:1px solid var(--border); }
+.tab { padding:10px 20px; font-size:14px; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; transition:color .15s, border-color .15s; }
+.tab:hover { color:var(--text); }
+.tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+.tab-content { display:none; }
+.tab-content.active { display:block; }
+
+.fallback-group { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.fallback-tag { display:inline-flex; align-items:center; gap:4px; background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:3px 8px; font-size:12px; }
+.fallback-tag-disabled { opacity:0.4; text-decoration:line-through; }
+.fallback-arrow { color:var(--muted); font-size:12px; }
+.btn-success { background:rgba(62,207,142,0.2); color:var(--green); border:1px solid rgba(62,207,142,0.3); }
+.btn-success:hover { background:rgba(62,207,142,0.3); }
+
+.provider-form .form-section { position:relative; }
+.form-toggle { cursor:pointer; user-select:none; color:var(--muted); font-size:12px; display:inline-flex; align-items:center; gap:4px; margin-left:8px; }
+.form-toggle:hover { color:var(--accent); }
+.form-advanced { display:none; }
+.form-advanced.show { display:block; }
+
+.model-tag { display:inline-block; padding:2px 6px; margin:1px; background:var(--bg); border:1px solid var(--border); border-radius:4px; font-size:11px; }
+
+.fb-circle { display:inline-block; width:10px; height:10px; background:var(--green); border-radius:50%; box-sizing:border-box; vertical-align:middle; }
+
+/* ── Resource Tab ── */
+.res-section { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:20px 24px; margin-bottom:16px; }
+.res-section h3 { font-size:15px; margin-bottom:14px; font-weight:600; }
+.res-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px,1fr)); gap:16px; margin-bottom:16px; }
+.preset-card { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:18px 20px; }
+.preset-card h4 { font-size:14px; margin-bottom:12px; font-weight:600; display:flex; align-items:center; gap:6px; }
+.preset-card h4 .cat-icon { font-size:16px; }
+.preset-card h4 .cat-badge { font-size:10px; padding:2px 8px; border-radius:10px; background:rgba(6,182,212,0.15); color:var(--cyan); font-weight:500; }
+.preset-form { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+.preset-form input { flex:1; min-width:100px; padding:7px 10px; font-size:13px; }
+.preset-form .btn { flex:0 0 auto; }
+.preset-list { display:flex; flex-direction:column; gap:6px; max-height:260px; overflow-y:auto; }
+.preset-item { display:flex; align-items:center; gap:8px; padding:8px 10px; background:var(--bg); border:1px solid var(--border); border-radius:8px; font-size:13px; }
+.preset-item .pi-name { font-weight:600; min-width:60px; }
+.preset-item .pi-value { font-family:monospace; font-size:12px; color:var(--muted); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preset-item .pi-actions { display:flex; gap:4px; flex:0 0 auto; }
+.preset-item .pi-actions .btn { padding:3px 8px; font-size:11px; }
+.empty-preset { text-align:center; color:var(--muted); font-size:12px; padding:16px; }
+.preset-inline { display:flex; gap:6px; align-items:center; }
+.preset-inline input { flex:1; min-width:0; }
+.preset-inline select { flex:0 0 auto; font-size:12px; padding:5px 8px; max-width:140px; border-radius:6px; border:1px solid var(--border); background:var(--bg); color:var(--text); cursor:pointer; }
+.preset-inline select:focus { outline:none; border-color:var(--accent); }
+/* ── Virtual Member Status ── */
+.member-tag-success { color: var(--green) !important; }
+.member-tag-failure { color: var(--red) !important; }
+.member-status-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-left:4px; vertical-align:middle; transition:background .3s; }
+.member-dot-success { background: var(--green); box-shadow:0 0 6px rgba(62,207,142,0.5); }
+.member-dot-failure { background: var(--red); box-shadow:0 0 6px rgba(239,68,68,0.5); }
+.member-dot-idle { background: var(--border); }
+
+
+/* ── Virtual Member Paused (Yellow) ── */
+.member-tag-paused { color: var(--yellow) !important; }
+.member-dot-paused { background: var(--yellow); box-shadow:0 0 6px rgba(245,158,11,0.5); }
+</style>
+</head>
+<body>
+<nav class="nav">
+  <h1>🦐 LLM Gateway</h1>
+  <div class="links">
+    <a href="/admin">仪表盘</a>
+    <a href="/admin/providers" class="active">模型配置</a>
+    <a href="/admin/api-keys">API Keys</a>
+    <a href="/admin/stats">统计</a>
+    <a href="/admin/upstream">上游状态</a>
+    <a href="/admin/logs">日志</a>
+  </div>
+</nav>
+
+<div class="container">
+  <div class="tab-bar">
+    <div class="tab active" onclick="switchTab('providers')">上游模型</div>
+    <div class="tab" onclick="switchTab('fallbacks')">Fallback 配置</div>
+    <div class="tab" onclick="switchTab('virtual')">虚拟模型</div>
+    <div class="tab" onclick="switchTab('resources')">资源预设</div>
+    <button id="refreshToggle" onclick="toggleAutoRefresh()" style="margin-left:auto;font-size:12px;padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--muted);cursor:pointer;font-weight:600;transition:all .2s;white-space:nowrap">
+      ⏸ 自动刷新: 关
+    </button>
+  </div>
+
+  <!-- ═══ 模型列表 ═══ -->
+  <div id="tab-providers" class="tab-content active">
+    <div class="form-section provider-form">
+      <h3>添加上游模型</h3>
+      <form method="POST" action="/admin/providers/create">
+        <div class="form-row">
+          <div class="form-group" style="flex:1.2">
+            <label>客户端模型名 <span style="color:var(--red)">*</span></label>
+            <input type="text" name="model_name" placeholder="例: sensenova-glm-5.2" required>
+          </div>
+          <div class="form-group" style="flex:1.2">
+            <label>LiteLLM 标识 <span style="color:var(--red)">*</span></label>
+            <div class="preset-inline">
+              <input type="text" name="litellm_model" placeholder="例: openai/glm-5.2" required>
+              <select id="litellmPresetDropdown" onchange="fillFromPreset('litellm')">
+                <option value="">预设</option>
+                {% for lp in litellm_presets %}
+                <option value="{{ lp.litellm_model }}">{{ lp.name }} ({{ lp.litellm_model }})</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="form-group" style="flex:1.5">
+            <label>API Base URL</label>
+            <div class="preset-inline">
+              <input type="text" name="api_base" placeholder="https://token.sensenova.cn/v1">
+              <select id="api_basePresetDropdown" onchange="fillFromPreset('api_base')">
+                <option value="">预设</option>
+                {% for bp in api_base_presets %}
+                <option value="{{ bp.api_base }}">{{ bp.name }} ({{ bp.api_base[:40] }})</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>API Key</label>
+            <div class="preset-inline">
+              <input type="text" name="api_key" placeholder="YOUR_API_KEY">
+              <select id="api_keyPresetDropdown" onchange="fillFromPreset('api_key')">
+                <option value="">预设</option>
+                {% for kp in api_key_presets %}
+                <option value="{{ kp.api_key }}">{{ kp.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="form-group" style="flex:0.8">
+            <label>RPM 限流</label>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <input type="number" name="rpm" value="0" min="0" style="flex:1;min-width:60px;">
+              <label style="display:flex;align-items:center;gap:3px;white-space:nowrap;cursor:pointer;font-size:12px;color:var(--text);">
+                <input type="checkbox" name="rpm_auto" value="1"> 自动
+              </label>
+            </div>
+          </div>
+          <div class="form-group" style="flex:0.8">
+            <label>超时 (秒)</label>
+            <input type="number" name="timeout" id="create_timeout" value="20" min="0" max="300">
+          </div>
+          <div class="form-group" style="flex:0.8">
+            <label>排序</label>
+            <select name="sort_order" id="create_sort_order">
+              {% for i in range(provider_count + 1) %}
+              <option value="{{ i }}" {% if i == provider_count %}selected{% endif %}>{{ i }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group" style="flex:0.8">
+            <label>模型类型</label>
+            <select name="model_type">
+              <option value="0">对话</option>
+              <option value="1">生图</option>
+            </select>
+          </div>
+          <div class="form-group" style="flex:0.8">
+            <label>SSE</label>
+            <select name="stream">
+              <option value="0">关闭</option>
+              <option value="1">开启</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-advanced" id="createAdvanced">
+          <div class="form-row">
+            <div class="form-group" style="flex:2">
+              <label>额外参数 (JSON)</label>
+              <input type="text" name="extra_params" placeholder='{"tool_choice":"none"}' value="{}">
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-8">
+          <button type="submit" class="btn btn-primary">添加模型</button>
+          <span class="form-toggle" onclick="document.getElementById('createAdvanced').classList.toggle('show')">▸ 高级配置</span>
+        </div>
+      </form>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>模型名</th>
+          <th>LiteLLM</th>
+          <th>API Base</th>
+          <th>RPM</th>
+          <th>超时</th>
+          <th>自动</th>
+          <th>状态</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in providers %}
+        <tr>
+          <td class="mono">{{ p.id }}</td>
+          <td><strong>{{ p.model_name }}</strong>{% if p.get('model_type') == 1 %} <span class="badge badge-purple">生图</span>{% endif %}</td>
+          <td><code>{{ p.litellm_model }}</code></td>
+          <td style="max-width:180px;" class="elipsis" title="{{ p.api_base }}">
+            <code>{{ p.api_base[:40] or "-" }}</code>
+          </td>
+          <td class="mono">
+            {% if p.get('rpm_auto', 0) %}
+              {% set disp = p.get('effective_rpm') if p.get('effective_rpm') is not none else p.rpm %}
+              <span class="text-yellow">{{ disp }}</span>
+              {% if p.get('effective_rpm') is not none and p.effective_rpm != p.rpm %}
+                <span class="badge badge-accent" style="font-size:10px;" title="原始值 {{ p.rpm }}">调优</span>
+              {% endif %}
+            {% else %}
+              {% if p.rpm > 0 %}<span class="mono">{{ p.rpm }}</span>{% else %}<span class="text-muted">不限制</span>{% endif %}
+            {% endif %}
+          </td>
+          <td><code>{% if p.timeout and p.timeout > 0 %}{{ p.timeout }}s{% else %}关{% endif %}</code></td>
+          <td>
+            {% if p.get('rpm_auto', 0) %}
+              <span class="badge badge-ok">自动</span>
+              {% if p.get('auto_success_counter') %}<span style="font-size:11px;color:var(--muted);">🟢{{ p.auto_success_counter }}/{{ success_threshold }}</span>{% endif %}
+            {% else %}<span class="text-muted">-</span>{% endif %}
+          </td>
+          <td>
+            <span class="badge {{ 'badge-ok' if p.enabled else 'badge-disabled' }}">
+              {{ '启用' if p.enabled else '禁用' }}
+            </span>
+          </td>
+          <td>
+            <div class="actions flex gap-8">
+              <button class="btn btn-sm btn-outline" onclick="editProvider({{ p.id }})">编辑</button>
+              <form method="POST" action="/admin/providers/{{ p.id }}/toggle" style="display:inline">
+                <button class="btn btn-sm btn-outline">{{ '禁用' if p.enabled else '启用' }}</button>
+              </form>
+              <form method="POST" action="/admin/providers/{{ p.id }}/delete" style="display:inline" onsubmit="return confirm('确定删除「{{ p.model_name }}」?')">
+                <button class="btn btn-sm btn-danger">删除</button>
+              </form>
+              {% if p.rpm_auto == 1 %}
+              <form method="POST" action="/admin/auto-tune/{{ p.id }}/reset" style="display:inline" onsubmit="event.preventDefault(); clearAutoTuneInline(this, {{ p.id }}, '{{ p.model_name }}')">
+                <button type="submit" class="btn btn-sm btn-outline" title="重置 RPM 为原始值">清理</button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+        {% if not providers %}
+        <tr><td colspan="9"><div class="empty-state"><div class="empty-icon">📭</div><div class="empty-text">暂无上游模型</div><div class="empty-hint">在上方表单中添加你的第一个模型</div></div></td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ═══ Fallback 配置 ═══ -->
+  <div id="tab-fallbacks" class="tab-content">
+    <div class="form-section">
+      <h3>设置 Fallback 链</h3>
+      <form method="POST" action="/admin/fallbacks/set">
+        <div class="form-row">
+          <div class="form-group">
+            <label>主模型</label>
+            <select name="primary" required>
+              {% if virtual_models %}
+              <optgroup label="虚拟模型">
+                {% for vm in virtual_models %}
+                {% if vm.enabled %}
+                <option value="{{ vm.name }}">{{ vm.name }}</option>
+                {% endif %}
+                {% endfor %}
+              </optgroup>
+              {% endif %}
+              <optgroup label="普通模型">
+                {% for p in providers %}
+                <option value="{{ p.model_name }}">{{ p.model_name }}</option>
+                {% endfor %}
+              </optgroup>
+            </select>
+          </div>
+          <div class="form-group" style="flex:2.5">
+            <label>Fallback 模型（逗号分隔，按优先级）</label>
+            <input type="text" name="fallbacks" placeholder="deepseek-v4-flash, sensenova-6.8-flash-lite">
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary">保存</button>
+      </form>
+    </div>
+
+    <table>
+      <thead>
+        <tr><th>主模型</th><th>备用模型</th><th>状态</th><th>操作</th></tr>
+      </thead>
+      <tbody>
+        {% for primary, fbs in fallbacks.items() %}
+        {% for fb in fbs %}
+        <tr data-primary="{{ primary }}" data-fb="{{ fb.name }}">
+          <td><strong><span class="fb-primary-name">{{ primary }}</span></strong>{% if primary in img_models %} <span class="badge" style="background:rgba(168,85,247,0.15);color:var(--purple);font-size:10px;">生图</span>{% endif %}<span class="fb-circle fb-circle-primary" data-active="0" style="display:none;margin-left:6px;"></span></td>
+          <td>
+            <span class="fb-arrow" data-active="0" style="display:none;color:var(--green);font-weight:bold;margin:0 6px;">&#x279C;</span>
+            <span class="fb-fallback-name">{{ fb.name }}</span>{% if fb.is_img %} <span class="badge" style="background:rgba(168,85,247,0.15);color:var(--purple);font-size:10px;">生图</span>{% endif %}<span class="fb-circle fb-circle-fallback" data-active="0" style="display:none;margin-left:6px;"></span>
+          </td>
+          <td>
+            {% if fb.enabled %}
+            <span class="badge badge-ok">启用</span>
+            {% else %}
+            <span class="badge badge-disabled">禁用</span>
+            {% endif %}
+          </td>
+          <td>
+            <form method="POST" action="/admin/fallbacks/toggle" style="display:inline">
+              <input type="hidden" name="row_id" value="{{ fb.id }}">
+              <input type="hidden" name="enabled" value="{{ 0 if fb.enabled else 1 }}">
+              <button class="btn btn-sm {% if fb.enabled %}btn-danger{% else %}btn-success{% endif %}">{{ '禁用' if fb.enabled else '启用' }}</button>
+            </form>
+            <form method="POST" action="/admin/fallbacks/delete" style="display:inline">
+              <input type="hidden" name="primary" value="{{ primary }}">
+              <button class="btn btn-sm btn-danger">删除</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endfor %}
+        {% if not fallbacks %}
+        <tr><td colspan="4"><div class="empty-state"><div class="empty-icon">🔗</div><div class="empty-text">暂无 Fallback 配置</div><div class="empty-hint">主模型限流或失败时自动降级到备用模型</div></div></td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ═══ 虚拟模型 ═══ -->
+  <div id="tab-virtual" class="tab-content">
+    <div class="form-section provider-form">
+      <h3>创建虚拟模型</h3>
+      <form method="POST" action="/admin/virtual-models/create">
+        <div class="form-row">
+          <div class="form-group" style="flex:1.2">
+            <label>虚拟模型名 <span style="color:var(--red)">*</span></label>
+            <input type="text" name="name" placeholder="例: deepseek-v4-flash" required>
+          </div>
+          <div class="form-group" style="flex:0.8">
+            <label>负载策略</label>
+            <select name="strategy">
+              <option value="round_robin">轮询</option>
+              <option value="random">随机</option>
+              <option value="weighted">加权</option>
+              <option value="sequential_429_rotate">递进旋转</option>
+            </select>
+          </div>
+          <div class="form-group" style="flex:2">
+            <label>成员 <span style="color:var(--red)">*</span> <span style="font-size:11px;color:var(--muted);font-weight:400">（模型名或ID，逗号分隔，支持 权重）</span></label>
+            <input type="text" name="members" placeholder="例: deepseek-v4-flash-133, deepseek-v4-flash-136:2, 5" required>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary">创建虚拟模型</button>
+        <span style="font-size:12px;color:var(--muted);margin-left:12px;">请求按策略分发到成员，成员限流/失败自动切换下一个</span>
+      </form>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>虚拟模型名</th>
+          <th>策略</th>
+          <th>成员</th>
+          <th>状态</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for vm in virtual_models %}
+        <tr>
+          <td class="mono">{{ vm.id }}</td>
+          <td><span class="vm-arrow" data-vid="{{ vm.id }}" style="display:none; color:var(--accent); font-weight:normal; margin-right:2px;">-&gt; </span><strong>{{ vm.name }}</strong></td>
+          <td>
+            {% if vm.strategy == 'round_robin' %}<span class="badge badge-ok">轮询</span>
+            {% elif vm.strategy == 'random' %}<span class="badge badge-purple">随机</span>
+            {% elif vm.strategy == 'sequential_429_rotate' %}<span class="badge badge-warning">递进旋转</span>
+            {% else %}<span class="badge badge-accent">加权</span>{% endif %}
+          </td>
+          <td>
+            {% for m in vm.members %}
+              <span class="model-tag{% if not m.enabled or not m.provider_enabled %} member-tag-failure{% endif %}" data-vid="{{ vm.id }}" data-pid="{{ m.provider_id }}" data-disabled="{% if not m.enabled or not m.provider_enabled %}1{% else %}0{% endif %}">{{ m.provider_name }}{% if m.weight > 1 %} <span style="color:var(--muted)">×{{ m.weight }}</span>{% endif %}<span class="member-status-dot{% if not m.enabled or not m.provider_enabled %} member-dot-failure{% else %} member-dot-idle{% endif %}" data-vid="{{ vm.id }}" data-pid="{{ m.provider_id }}" data-disabled="{% if not m.enabled or not m.provider_enabled %}1{% else %}0{% endif %}"></span></span>
+            {% endfor %}
+            {% if not vm.members %}<span class="text-muted">无成员</span>{% endif %}
+          </td>
+          <td>
+            <span class="badge {{ 'badge-ok' if vm.enabled else 'badge-disabled' }}">{{ '启用' if vm.enabled else '禁用' }}</span>
+          </td>
+          <td>
+            <div class="actions flex gap-8">
+              <button class="btn btn-sm btn-outline" onclick="editVirtualModel({{ vm.id }})">编辑</button>
+              <form method="POST" action="/admin/virtual-models/{{ vm.id }}/toggle" style="display:inline">
+                <button class="btn btn-sm btn-outline">{{ '禁用' if vm.enabled else '启用' }}</button>
+              </form>
+              <form method="POST" action="/admin/virtual-models/{{ vm.id }}/delete" style="display:inline" onsubmit="return confirm('确定删除虚拟模型「{{ vm.name }}」?')">
+                <button class="btn btn-sm btn-danger">删除</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+        {% if not virtual_models %}
+        <tr><td colspan="6"><div class="empty-state"><div class="empty-icon">🎛️</div><div class="empty-text">暂无虚拟模型</div><div class="empty-hint">虚拟模型将多个上游模型聚合成一个统一入口，自动负载均衡</div></div></td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ═══ 资源预设 ═══ -->
+  <div id="tab-resources" class="tab-content">
+    <div class="res-grid">
+      <!-- LiteLLM 标识预设 -->
+      <div class="preset-card">
+        <h4><span class="cat-icon">🔖</span> LiteLLM 标识预设 <span class="cat-badge">litellm_model</span></h4>
+        <div class="preset-form">
+          <input type="text" id="litellm_preset_name" placeholder="名称 (例: 商汤GLM)">
+          <input type="text" id="litellm_preset_value" placeholder="标识 (例: sensenova/glm-5.2)">
+          <button type="button" class="btn btn-sm btn-primary" onclick="createPreset('litellm')">添加</button>
+        </div>
+        <div class="preset-list" id="litellmPresetList">
+          {% for lp in litellm_presets %}
+          <div class="preset-item">
+            <span class="pi-name">{{ lp.name }}</span>
+            <span class="pi-value">{{ lp.litellm_model }}</span>
+            <div class="pi-actions">
+              <button class="btn btn-sm btn-outline" onclick="editPreset('litellm', {{ lp.id }}, '{{ lp.name | replace("'", "\\'") }}', '{{ lp.litellm_model | replace("'", "\\'") }}')">编辑</button>
+              <button class="btn btn-sm btn-danger" onclick="deletePreset('litellm', {{ lp.id }}, '{{ lp.name }}')">删除</button>
+            </div>
+          </div>
+          {% endfor %}
+          {% if not litellm_presets %}
+          <div class="empty-preset">暂无预设，请添加</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- API Base URL 预设 -->
+      <div class="preset-card">
+        <h4><span class="cat-icon">🔗</span> API Base URL 预设 <span class="cat-badge">api_base</span></h4>
+        <div class="preset-form">
+          <input type="text" id="api_base_preset_name" placeholder="名称 (例: 商汤API)">
+          <input type="text" id="api_base_preset_value" placeholder="URL (例: https://token.sensenova.cn/v1)">
+          <button type="button" class="btn btn-sm btn-primary" onclick="createPreset('api_base')">添加</button>
+        </div>
+        <div class="preset-list" id="apiBasePresetList">
+          {% for bp in api_base_presets %}
+          <div class="preset-item">
+            <span class="pi-name">{{ bp.name }}</span>
+            <span class="pi-value">{{ bp.api_base[:50] or '-' }}</span>
+            <div class="pi-actions">
+              <button class="btn btn-sm btn-outline" onclick="editPreset('api_base', {{ bp.id }}, '{{ bp.name | replace("'", "\\'") }}', '{{ bp.api_base | replace("'", "\\'") }}')">编辑</button>
+              <button class="btn btn-sm btn-danger" onclick="deletePreset('api_base', {{ bp.id }}, '{{ bp.name }}')">删除</button>
+            </div>
+          </div>
+          {% endfor %}
+          {% if not api_base_presets %}
+          <div class="empty-preset">暂无预设，请添加</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- API Key 预设 -->
+      <div class="preset-card">
+        <h4><span class="cat-icon">🔑</span> API Key 预设 <span class="cat-badge">api_key</span></h4>
+        <div class="preset-form">
+          <input type="text" id="api_key_preset_name" placeholder="名称 (例: 商汤Key)">
+          <input type="text" id="api_key_preset_value" placeholder="Key (例: YOUR_API_KEY)">
+          <button type="button" class="btn btn-sm btn-primary" onclick="createPreset('api_key')">添加</button>
+        </div>
+        <div class="preset-list" id="apiKeyPresetList">
+          {% for kp in api_key_presets %}
+          <div class="preset-item">
+            <span class="pi-name">{{ kp.name }}</span>
+            <span class="pi-value">{{ kp.api_key[:4] }}****{{ kp.api_key[-4:] }}</span>
+            <div class="pi-actions">
+              <button class="btn btn-sm btn-outline" onclick="editPreset('api_key', {{ kp.id }}, '{{ kp.name | replace("'", "\\'") }}', '{{ kp.api_key | replace("'", "\\'") }}')">编辑</button>
+              <button class="btn btn-sm btn-danger" onclick="deletePreset('api_key', {{ kp.id }}, '{{ kp.name }}')">删除</button>
+            </div>
+          </div>
+          {% endfor %}
+          {% if not api_key_presets %}
+          <div class="empty-preset">暂无预设，请添加</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- 编辑弹窗 -->
+<div id="editModal" class="modal-overlay" onclick="if(event.target===this)closeModal()">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="flex justify-between items-center mb-16">
+      <h3 style="margin:0">编辑模型</h3>
+      <button onclick="closeModal()" class="btn btn-sm btn-outline" style="border:none;font-size:18px;">✕</button>
+    </div>
+    <form method="POST" id="editForm">
+      <div class="form-row">
+        <div class="form-group">
+          <label>模型名 <span style="color:var(--red)">*</span></label>
+          <input type="text" name="model_name" id="edit_model_name" required>
+        </div>
+        <div class="form-group">
+          <label>LiteLLM 模型 <span style="color:var(--red)">*</span></label>
+          <input type="text" name="litellm_model" id="edit_litellm_model" required>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group" style="flex:1.5">
+          <label>API Base</label>
+          <input type="text" name="api_base" id="edit_api_base">
+        </div>
+        <div class="form-group" style="flex:1">
+          <label>API Key</label>
+          <input type="text" name="api_key" id="edit_api_key">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group" style="flex:1">
+          <label>RPM</label>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <input type="number" name="rpm" id="edit_rpm" min="0" style="flex:1;min-width:60px;">
+            <label style="display:flex;align-items:center;gap:3px;white-space:nowrap;cursor:pointer;font-size:12px;color:var(--text);">
+              <input type="checkbox" name="rpm_auto" value="1" id="edit_rpm_auto"> 自动
+            </label>
+          </div>
+        </div>
+        <div class="form-group" style="flex:0.8">
+          <label>TPM</label>
+          <input type="number" name="tpm" id="edit_tpm" min="0">
+        </div>
+        <div class="form-group" style="flex:0.8">
+          <label>超时 (秒)</label>
+          <input type="number" name="timeout" id="edit_timeout" value="0" min="0" max="300">
+        </div>
+        <div class="form-group" style="flex:0.7">
+          <label>排序</label>
+          <select name="sort_order" id="edit_sort_order">
+            {% for i in range(provider_count + 1) %}
+            <option value="{{ i }}">{{ i }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group" style="flex:0.7">
+          <label>模型类型</label>
+          <select name="model_type" id="edit_model_type">
+            <option value="0">对话</option>
+            <option value="1">生图</option>
+          </select>
+        </div>
+        <div class="form-group" style="flex:0.7">
+          <label>SSE</label>
+          <select name="stream" id="edit_stream">
+            <option value="0">关闭</option>
+            <option value="1">开启</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group" style="flex:2">
+          <label>额外参数 (JSON)</label>
+          <input type="text" name="extra_params" id="edit_extra_params" value="{}">
+        </div>
+      </div>
+      <div class="flex items-center gap-8 mt-12">
+        <button type="submit" class="btn btn-primary">保存</button>
+        <button type="button" class="btn btn-outline" onclick="closeModal()">取消</button>
+        <button type="button" class="btn btn-green" id="testBtn" onclick="testCurrentProvider()">🧪 测试连接</button>
+        <div id="testResult" style="font-size:12px;color:var(--muted);"></div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 虚拟模型编辑弹窗 -->
+<div id="vmEditModal" class="modal-overlay" onclick="if(event.target===this)closeVmModal()">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="flex justify-between items-center mb-16">
+      <h3 style="margin:0">编辑虚拟模型</h3>
+      <button onclick="closeVmModal()" class="btn btn-sm btn-outline" style="border:none;font-size:18px;">✕</button>
+    </div>
+    <form method="POST" id="vmEditForm">
+      <div class="form-row">
+        <div class="form-group" style="flex:1.5">
+          <label>虚拟模型名 <span style="color:var(--red)">*</span></label>
+          <input type="text" name="name" id="vm_edit_name" required>
+        </div>
+        <div class="form-group" style="flex:0.8">
+          <label>负载策略</label>
+          <select name="strategy" id="vm_edit_strategy">
+            <option value="round_robin">轮询</option>
+            <option value="random">随机</option>
+            <option value="weighted">加权</option>
+            <option value="sequential_429_rotate">递进旋转</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group" style="flex:3">
+          <label>成员 <span style="font-size:11px;color:var(--muted);font-weight:400">（模型名或ID，逗号分隔，支持 权重）</span></label>
+          <input type="text" name="members" id="vm_edit_members" placeholder="例: deepseek-v4-flash-133, 13:2, 5">
+        </div>
+      </div>
+      <div class="flex items-center gap-8 mt-12">
+        <button type="submit" class="btn btn-primary">保存</button>
+        <button type="button" class="btn btn-outline" onclick="closeVmModal()">取消</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+let autoRefreshTimer = null;
+
+function toggleAutoRefresh() {
+  const btn = document.getElementById('refreshToggle');
+  if (autoRefreshTimer) {
+    clearInterval(autoRefreshTimer);
+    autoRefreshTimer = null;
+    btn.textContent = '⏸ 自动刷新: 关';
+    btn.style.background = 'var(--card)';
+    btn.style.color = 'var(--muted)';
+    localStorage.setItem('providers_autorefresh', 'off');
+  } else {
+    autoRefreshTimer = setInterval(() => location.reload(), 30000);
+    btn.textContent = '▶ 自动刷新: 30s';
+    btn.style.background = 'rgba(62,207,142,.15)';
+    btn.style.color = 'var(--green)';
+    localStorage.setItem('providers_autorefresh', 'on');
+  }
+}
+
+function initAutoRefresh() {
+  if (localStorage.getItem('providers_autorefresh') === 'on') toggleAutoRefresh();
+}
+
+document.addEventListener('DOMContentLoaded', initAutoRefresh);
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.querySelector(`.tab[onclick*="${name}"]`).classList.add('active');
+  document.getElementById('tab-' + name).classList.add('active');
+  if (history.replaceState) history.replaceState(null, '', '#tab=' + name);
+}
+// 页面加载时根据 hash 切 tab
+(function(){
+  var m = location.hash.match(/tab=([a-z]+)/);
+  if (m) { switchTab(m[1]); return; }
+  var h = location.hash.replace('#', '');
+  if (h === 'fallbacks' || h === 'providers') switchTab(h);
+})();
+
+const providersData = {{ providers | tojson | safe }};
+const virtualModelsData = {{ virtual_models | tojson | safe }};
+let currentTestPid = null;
+let lastModelType = 0;
+
+function editProvider(pid) {
+  const p = providersData.find(x => x.id === pid);
+  if (!p) return;
+  document.getElementById('edit_model_name').value = p.model_name;
+  document.getElementById('edit_litellm_model').value = p.litellm_model;
+  document.getElementById('edit_api_base').value = p.api_base;
+  document.getElementById('edit_api_key').value = p.api_key;
+  document.getElementById('edit_rpm').value = p.rpm;
+  document.getElementById('edit_tpm').value = p.tpm;
+  document.getElementById('edit_rpm_auto').checked = p.rpm_auto == 1;
+  document.getElementById('edit_timeout').value = (p.timeout ?? 0);
+  document.getElementById('edit_sort_order').value = p.sort_order;
+  document.getElementById('edit_model_type').value = p.model_type ?? 0;
+  document.getElementById('edit_stream').value = p.stream;
+  const ep = (typeof p.extra_params === 'string') ? p.extra_params : JSON.stringify(p.extra_params);
+  document.getElementById('edit_extra_params').value = ep || '{}';
+  document.getElementById('editForm').action = '/admin/providers/' + pid + '/edit';
+  currentTestPid = pid;
+  lastModelType = (p.model_type == 1) ? 1 : 0;
+  showTestResult('', '#8b8fa3');
+  document.getElementById('testBtn').textContent = (p.model_type == 1) ? '🧪 测试生图' : '🧪 测试连接';
+  document.getElementById('editModal').classList.add('show');
+}
+
+function closeModal() { document.getElementById('editModal').classList.remove('show'); }
+function closeVmModal() { document.getElementById('vmEditModal').classList.remove('show'); }
+
+function editVirtualModel(vid) {
+  const vm = virtualModelsData.find(x => x.id === vid);
+  if (!vm) return;
+  document.getElementById('vm_edit_name').value = vm.name;
+  document.getElementById('vm_edit_strategy').value = vm.strategy;
+  const membersStr = (vm.members || []).map(m => m.weight > 1 ? m.provider_id + ':' + m.weight : String(m.provider_id)).join(', ');
+  document.getElementById('vm_edit_members').value = membersStr;
+  document.getElementById('vmEditForm').action = '/admin/virtual-models/' + vid + '/edit';
+  document.getElementById('vmEditModal').classList.add('show');
+}
+
+function testCurrentProvider() {
+  if (currentTestPid === null) { showTestResult('请先选择模型', '#ef4444'); return; }
+  const btn = document.getElementById('testBtn');
+  btn.disabled = true; btn.textContent = '⏳ 测试中...';
+  showTestResult('测试中...', '#8b8fa3');
+  fetch('/admin/providers/' + currentTestPid + '/test', { method: 'POST' })
+    .then(r => r.json())
+    .then(d => {
+      if (d.status === 'ok') {
+        let html = '✅ ' + (d.detail || ('可用 (' + (d.latency_ms||'') + 'ms)'));
+        if (d.preview_url) {
+          html += '<br><img src="' + d.preview_url + '" alt="preview" style="margin-top:8px;max-width:220px;max-height:220px;border-radius:6px;border:1px solid var(--border,#333);" />';
+        }
+        showTestResult(html, '#3ecf8e');
+      } else {
+        const code = d.code ? 'HTTP ' + d.code : '';
+        showTestResult('❌ 失败 ' + code + ': ' + d.detail, '#ef4444');
+      }
+    })
+    .catch(e => showTestResult('❌ 请求失败: ' + e, '#ef4444'))
+    .finally(() => { btn.disabled = false; btn.textContent = (currentTestPid && lastModelType === 1) ? '🧪 测试生图' : '🧪 测试连接'; });
+}
+
+function showTestResult(msg, color) {
+  const el = document.getElementById('testResult');
+  if (msg.indexOf('<') !== -1) { el.innerHTML = msg; } else { el.textContent = msg; }
+  el.style.color = color;
+}
+
+function clearAutoTuneInline(formEl, pid, modelName) {
+  if (!confirm('确定清理「' + modelName + '」的自动 RPM 记录？\n（将重置为原始 RPM 值并关闭自动模式）')) return;
+  const btn = formEl.querySelector('button');
+  btn.disabled = true; btn.textContent = '清理中...';
+  fetch('/admin/auto-tune/' + pid + '/reset', { method: 'POST' })
+    .then(r => r.json())
+    .then(d => {
+      if (d.status === 'ok') {
+        showTestResult('✅ ' + (d.message || '已清理'), '#3ecf8e');
+        setTimeout(() => location.reload(), 1500);
+      } else {
+        showTestResult('❌ ' + (d.detail || '失败'), '#ef4444');
+        btn.disabled = false; btn.textContent = '清理';
+      }
+    })
+    .catch(e => {
+      showTestResult('❌ ' + e, '#ef4444');
+      btn.disabled = false; btn.textContent = '清理';
+    });
+}
+
+// ESC 关闭弹窗
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') { closeModal(); closeVmModal(); }
+});
+
+// ── Fallback 实时事件轮询（箭头动画）──
+(function(){
+  var active = {};
+  var ticker = 0;
+
+  function updateFallbackArrows() {
+    fetch('/admin/fallbacks/recent-events')
+      .then(function(r) { return r.json(); })
+      .then(function(events) {
+        var seen = {};
+        events.forEach(function(e) {
+          var key = e.primary + '\u279C' + e.fallback;
+          seen[key] = true;
+        });
+        document.querySelectorAll('#tab-fallbacks tbody tr').forEach(function(row) {
+          var primary = row.getAttribute('data-primary');
+          var fb = row.getAttribute('data-fb');
+          if (!primary || !fb) return;
+          var key = primary + '\u279C' + fb;
+          var arrow = row.querySelector('.fb-arrow');
+          if (!arrow) return;
+          if (seen[key]) {
+            arrow.style.display = 'inline';
+            arrow.setAttribute('data-active', '1');
+            if (active[key]) { clearTimeout(active[key]); delete active[key]; }
+          } else if (arrow.getAttribute('data-active') === '1') {
+            if (!active[key]) {
+              active[key] = setTimeout(function() {
+                arrow.style.display = 'none';
+                arrow.setAttribute('data-active', '0');
+                delete active[key];
+              }, 5000);
+            }
+          }
+        });
+        var ms = Object.keys(active).length > 0 ? 1000 : 3000;
+        ticker = setTimeout(updateFallbackArrows, ms);
+      })
+      .catch(function() {
+        ticker = setTimeout(updateFallbackArrows, 5000);
+      });
+  }
+
+  var observer = new MutationObserver(function() {
+    var fbTab = document.getElementById('tab-fallbacks');
+    if (fbTab && fbTab.classList.contains('active')) {
+      if (!ticker) updateFallbackArrows();
+    }
+  });
+  observer.observe(document.getElementById('tab-fallbacks') || document.body, { attributes: true, attributeFilter: ['class'] });
+
+  // 初始启动
+  if (document.getElementById('tab-fallbacks') && document.getElementById('tab-fallbacks').classList.contains('active')) {
+    updateFallbackArrows();
+  }
+})();
+
+// ── 成功事件轮询（绿圈）──
+(function(){
+  var circleTimers = {}; // { model_name: timeoutId }
+  var ticker = 0;
+
+  function updateGreenCircles() {
+    fetch('/admin/success-events')
+      .then(function(r) { return r.json(); })
+      .then(function(events) {
+        var seen = {};
+        events.forEach(function(e) {
+          seen[e.model] = true;
+        });
+
+        // 在 Fallback 表中匹配模型名（primary 和 fallback 列都查）
+        document.querySelectorAll('#tab-fallbacks tbody tr').forEach(function(row) {
+          var primary = row.getAttribute('data-primary');
+          var fb = row.getAttribute('data-fb');
+          var circleP = row.querySelector('.fb-circle-primary');
+          var circleF = row.querySelector('.fb-circle-fallback');
+
+          // primary 模型成功 → 绿圈在 primary 后面
+          if (circleP && seen[primary]) {
+            circleP.style.display = 'inline-block';
+            circleP.setAttribute('data-active', '1');
+            if (circleTimers['p_' + primary]) { clearTimeout(circleTimers['p_' + primary]); delete circleTimers['p_' + primary]; }
+          }
+          // fallback 模型成功 → 绿圈在 fallback 后面
+          if (circleF && seen[fb]) {
+            circleF.style.display = 'inline-block';
+            circleF.setAttribute('data-active', '1');
+            if (circleTimers['f_' + fb]) { clearTimeout(circleTimers['f_' + fb]); delete circleTimers['f_' + fb]; }
+          }
+        });
+
+        // 清理不再活跃的绿圈（5秒后隐藏）
+        document.querySelectorAll('#tab-fallbacks tbody tr').forEach(function(row) {
+          var primary = row.getAttribute('data-primary');
+          var fb = row.getAttribute('data-fb');
+          var circleP = row.querySelector('.fb-circle-primary');
+          var circleF = row.querySelector('.fb-circle-fallback');
+
+          if (circleP && circleP.getAttribute('data-active') === '1' && !seen[primary]) {
+            if (!circleTimers['p_' + primary]) {
+              circleTimers['p_' + primary] = setTimeout(function() {
+                circleP.style.display = 'none';
+                circleP.setAttribute('data-active', '0');
+                delete circleTimers['p_' + primary];
+              }, 5000);
+            }
+          }
+          if (circleF && circleF.getAttribute('data-active') === '1' && !seen[fb]) {
+            if (!circleTimers['f_' + fb]) {
+              circleTimers['f_' + fb] = setTimeout(function() {
+                circleF.style.display = 'none';
+                circleF.setAttribute('data-active', '0');
+                delete circleTimers['f_' + fb];
+              }, 5000);
+            }
+          }
+        });
+
+        var ms = Object.keys(circleTimers).length > 0 ? 1000 : 3000;
+        ticker = setTimeout(updateGreenCircles, ms);
+      })
+      .catch(function() {
+        ticker = setTimeout(updateGreenCircles, 5000);
+      });
+  }
+
+  // 只在 Fallback tab 激活时轮询
+  var observer2 = new MutationObserver(function() {
+    var fbTab = document.getElementById('tab-fallbacks');
+    if (fbTab && fbTab.classList.contains('active')) {
+      if (!ticker) updateGreenCircles();
+    }
+  });
+  observer2.observe(document.getElementById('tab-fallbacks') || document.body, { attributes: true, attributeFilter: ['class'] });
+
+  if (document.getElementById('tab-fallbacks') && document.getElementById('tab-fallbacks').classList.contains('active')) {
+    updateGreenCircles();
+  }
+})();
+
+// ═══ Three-category Resource Presets ═══
+
+// Data from server
+const litellmPresets = {{ litellm_presets | tojson | safe }};
+const apiBasePresets = {{ api_base_presets | tojson | safe }};
+const apiKeyPresets = {{ api_key_presets | tojson | safe }};
+
+let presetEditingCategory = null;
+let presetEditingId = null;
+
+async function createPreset(category) {
+  const nameEl = document.getElementById(category + '_preset_name');
+  const valEl = document.getElementById(category + '_preset_value');
+  const name = nameEl.value.trim();
+  const value = valEl.value.trim();
+  if (!name || !value) { alert('名称和值均为必填'); return; }
+  try {
+    const auth = btoa('admin:YOUR_ADMIN_PASSWORD');
+    const res = await fetch('/admin/api/resource-presets/' + category, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Basic ' + auth },
+      body: JSON.stringify({ name, value })
+    });
+    const d = await res.json();
+    if (res.ok) {
+      location.reload();
+    } else {
+      alert(d.detail || '创建失败');
+    }
+  } catch(e) {
+    alert('网络错误: ' + e.message);
+  }
+}
+
+function editPreset(category, id, name, value) {
+  presetEditingCategory = category;
+  presetEditingId = id;
+  document.getElementById(category + '_preset_name').value = name;
+  document.getElementById(category + '_preset_value').value = value;
+  document.getElementById(category + '_preset_name').scrollIntoView({ behavior: 'smooth' });
+}
+
+async function deletePreset(category, id, name) {
+  if (!confirm('确定删除「' + name + '」?')) return;
+  try {
+    const auth = btoa('admin:YOUR_ADMIN_PASSWORD');
+    const res = await fetch('/admin/api/resource-presets/' + category + '/' + id, {
+      method: 'DELETE',
+      headers: { 'Authorization': 'Basic ' + auth }
+    });
+    if (res.ok) {
+      location.reload();
+    } else {
+      alert('删除失败');
+    }
+  } catch(e) {
+    alert('网络错误: ' + e.message);
+  }
+}
+
+function fillFromPreset(category) {
+  const select = document.getElementById(category + 'PresetDropdown');
+  const val = select.value;
+  if (!val) { alert('请先选择预设'); return; }
+  if (category === 'litellm') {
+    document.querySelector('input[name="litellm_model"]').value = val;
+  } else if (category === 'api_base') {
+    document.querySelector('input[name="api_base"]').value = val;
+  } else if (category === 'api_key') {
+    document.querySelector('input[name="api_key"]').value = val;
+  }
+  select.style.borderColor = '#06b6d4';
+  setTimeout(() => { select.style.borderColor = ''; }, 1500);
+}
+
+// Override createPreset to handle edit
+const _origCreatePreset = createPreset;
+createPreset = async function(category) {
+  if (presetEditingCategory && presetEditingId) {
+    await updatePreset(presetEditingCategory, presetEditingId, category);
+    return;
+  }
+  await _origCreatePreset(category);
+};
+
+async function updatePreset(editCategory, editId, submitCategory) {
+  const name = document.getElementById(editCategory + '_preset_name').value.trim();
+  const value = document.getElementById(editCategory + '_preset_value').value.trim();
+  if (!name || !value) { alert('名称和值均为必填'); return; }
+  try {
+    const auth = btoa('admin:YOUR_ADMIN_PASSWORD');
+    const res = await fetch('/admin/api/resource-presets/' + editCategory + '/' + editId, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Basic ' + auth },
+      body: JSON.stringify({ name, value })
+    });
+    const d = await res.json();
+    if (res.ok) {
+      presetEditingCategory = null;
+      presetEditingId = null;
+      location.reload();
+    } else {
+      alert(d.detail || '更新失败');
+    }
+  } catch(e) {
+    alert('网络错误: ' + e.message);
+  }
+}
+async function createResource() {
+  const editId = document.getElementById('res_name').dataset.editId;
+  if (editId) {
+    await updateResource(parseInt(editId));
+    return;
+  }
+  // Original create logic
+  const name = document.getElementById('res_name').value.trim();
+  const litellm_model = document.getElementById('res_litellm_model').value.trim();
+  const api_base = document.getElementById('res_api_base').value.trim();
+  const api_key = document.getElementById('res_api_key').value.trim();
+  if (!name || !litellm_model) { alert('名称和 LiteLLM 标识为必填'); return; }
+  try {
+    const auth = btoa('admin:YOUR_ADMIN_PASSWORD');
+    const res = await fetch('/admin/api/provider-resources', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Basic ' + auth },
+      body: JSON.stringify({ name, litellm_model, api_base, api_key })
+    });
+    const d = await res.json();
+    if (res.ok) {
+      setTimeout(() => location.reload(), 400);
+    } else {
+      alert(d.detail || '创建失败');
+    }
+  } catch(e) {
+    alert('网络错误: ' + e.message);
+  }
+}
+
+async function updateResource(rid) {
+  const name = document.getElementById('res_name').value.trim();
+  const litellm_model = document.getElementById('res_litellm_model').value.trim();
+  const api_base = document.getElementById('res_api_base').value.trim();
+  const api_key = document.getElementById('res_api_key').value.trim();
+  if (!name || !litellm_model) { alert('名称和 LiteLLM 标识为必填'); return; }
+  try {
+    const auth = btoa('admin:YOUR_ADMIN_PASSWORD');
+    const res = await fetch('/admin/api/provider-resources/' + rid, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Basic ' + auth },
+      body: JSON.stringify({ name, litellm_model, api_base, api_key })
+    });
+    const d = await res.json();
+    if (res.ok) {
+      // Reset form
+      document.getElementById('res_name').dataset.editId = '';
+      const btn = document.querySelector('.res-section button[type="button"].btn-primary');
+      btn.textContent = '添加预设';
+      btn.dataset.editId = '';
+      setTimeout(() => location.reload(), 600);
+    } else {
+      alert(d.detail || '更新失败');
+    }
+  } catch(e) {
+    alert('网络错误: ' + e.message);
+  }
+}
+
+async function deleteResource(rid, resName) {
+  if (!confirm('确定删除「' + resName + '」?')) return;
+  try {
+    const auth = btoa('admin:YOUR_ADMIN_PASSWORD');
+    const res = await fetch('/admin/api/provider-resources/' + rid, {
+      method: 'DELETE',
+      headers: { 'Authorization': 'Basic ' + auth }
+    });
+    const d = await res.json();
+    if (res.ok) {
+      setTimeout(() => location.reload(), 400);
+    } else {
+      alert(d.detail || '删除失败');
+    }
+  } catch(e) {
+    alert('网络错误: ' + e.message);
+  }
+}
+
+async function importResource(rid, resName) {
+  try {
+    const auth = btoa('admin:YOUR_ADMIN_PASSWORD');
+    const res = await fetch('/admin/api/provider-resources/' + rid + '/import', {
+      method: 'POST',
+      headers: { 'Authorization': 'Basic ' + auth }
+    });
+    const d = await res.json();
+    if (res.ok && d.resource) {
+      // Switch to providers tab first
+      switchTab('providers');
+      // Fill in the create form
+      document.querySelector('input[name="litellm_model"]').value = d.resource.litellm_model;
+      document.querySelector('input[name="api_base"]').value = d.resource.api_base;
+      document.querySelector('input[name="api_key"]').value = d.resource.api_key;
+      // Highlight filled fields briefly
+      ['litellm_model', 'api_base', 'api_key'].forEach(function(n) {
+        var el = document.querySelector('input[name="' + n + '"]');
+        if (el) {
+          el.style.borderColor = '#06b6d4';
+          setTimeout(function() { el.style.borderColor = ''; }, 1500);
+        }
+      });
+      // Show toast-like message
+      var msg = document.createElement('div');
+      msg.textContent = '⚡ 已从「' + resName + '」导入';
+      msg.style.cssText = 'position:fixed;top:80px;right:24px;padding:10px 16px;background:rgba(6,182,212,0.9);color:#fff;border-radius:8px;font-size:13px;z-index:9999;animation:fadeIn .2s';
+      document.body.appendChild(msg);
+      setTimeout(function() { msg.remove(); }, 2500);
+    }
+  } catch(e) {
+    console.error('Import failed', e);
+  }
+}
+
+// ═══ Virtual Model Member Status Polling ═══
+function pollVirtualMemberStatus() {
+  fetch('/admin/virtual-member-status', {
+      headers: { 'Authorization': 'Basic ' + btoa('admin:YOUR_ADMIN_PASSWORD') }
+    })
+    .then(r => r.json())
+    .then(events => {
+      // Toggle arrow visibility: show -> only for virtual models with active traffic
+      const activeVids = new Set(events.map(e => e.virtual_id));
+      document.querySelectorAll('.vm-arrow').forEach(arrow => {
+        arrow.style.display = activeVids.has(parseInt(arrow.dataset.vid)) ? 'inline' : 'none';
+      });
+      // Clear all member status (skip disabled members - they stay red)
+      document.querySelectorAll('.member-status-dot').forEach(dot => {
+        if (dot.className.includes('member-dot-failure') && dot.dataset.disabled === '1') return;
+        dot.className = 'member-status-dot member-dot-idle';
+      });
+      document.querySelectorAll('.model-tag[data-vid]').forEach(tag => {
+        if (tag.classList.contains('member-tag-failure') && tag.dataset.disabled === '1') return;
+        tag.classList.remove('member-tag-success', 'member-tag-failure', 'member-tag-paused');
+      });
+      // Apply events with priority: green (success) > yellow (paused) > red (failure)
+      const statusMap = new Map();
+      events.forEach(e => {
+        const key = e.virtual_id + ':' + e.provider_id;
+        let cur = statusMap.get(key);
+        if (!cur) cur = { success: false, paused: false, failure: false };
+        if (e.status === 'success') cur.success = true;
+        else if (e.paused) cur.paused = true;
+        else if (e.status === 'failure') cur.failure = true;
+        statusMap.set(key, cur);
+      });
+      statusMap.forEach((st, key) => {
+        const [vid, pid] = key.split(':');
+        const dots = document.querySelectorAll('.member-status-dot[data-vid="' + vid + '"][data-pid="' + pid + '"]');
+        const tags = document.querySelectorAll('.model-tag[data-vid="' + vid + '"][data-pid="' + pid + '"]');
+        if (st.success) {
+          dots.forEach(d => d.className = 'member-status-dot member-dot-success');
+          tags.forEach(t => { t.classList.add('member-tag-success'); t.classList.remove('member-tag-paused', 'member-tag-failure'); });
+        } else if (st.paused) {
+          dots.forEach(d => d.className = 'member-status-dot member-dot-paused');
+          tags.forEach(t => { t.classList.add('member-tag-paused'); t.classList.remove('member-tag-success', 'member-tag-failure'); });
+        } else if (st.failure) {
+          dots.forEach(d => d.className = 'member-status-dot member-dot-failure');
+          tags.forEach(t => { t.classList.add('member-tag-failure'); t.classList.remove('member-tag-success', 'member-tag-paused'); });
+        }
+      });
+    })
+    .catch(() => {});
+}
+// Start polling every 2 seconds
+setInterval(pollVirtualMemberStatus, 2000);
+pollVirtualMemberStatus();
+
+</script>
+</body>
+</html>
