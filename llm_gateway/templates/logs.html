@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>请求日志 · LLM Gateway</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+.toolbar { display:flex; align-items:center; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
+.toolbar .info { font-size:13px; color:var(--muted); }
+.toolbar input[type="text"], .toolbar input[type="number"], .toolbar select {
+  background:var(--bg); border:1px solid var(--border); border-radius:6px;
+  padding:6px 10px; font-size:13px; color:var(--text); outline:none; transition:border-color .15s;
+}
+.toolbar input:focus, .toolbar select:focus { border-color:var(--accent); }
+.log-ts { font-size:11px; color:var(--muted); white-space:nowrap; }
+.log-model { white-space:nowrap; }
+.log-tokens { font-family:monospace; white-space:nowrap; text-align:right; }
+.log-latency { font-family:monospace; white-space:nowrap; }
+.log-err { max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--red); }
+.filter-active { border-color:var(--accent) !important; }
+</style>
+</head>
+<body>
+<nav class="nav">
+  <h1>🦐 LLM Gateway</h1>
+  <div class="links">
+    <a href="/admin">仪表盘</a>
+    <a href="/admin/providers">模型配置</a>
+    <a href="/admin/api-keys">API Keys</a>
+    <a href="/admin/stats">统计</a>
+    <a href="/admin/upstream">上游状态</a>
+    <a href="/admin/logs" class="active">日志</a>
+  </div>
+</nav>
+
+<div class="container">
+  <h2>📋 请求日志</h2>
+
+  <div class="toolbar">
+    <span class="info">最近 {{ limit }} 条</span>
+    <input type="text" id="searchInput" placeholder="搜索模型名/Key ID…" style="width:200px;" oninput="filterTable()">
+    <select id="statusFilter" onchange="filterTable()" style="width:100px;">
+      <option value="">全部状态</option>
+      <option value="ok">成功</option>
+      <option value="error">失败</option>
+    </select>
+    <form method="GET" action="/admin/logs" style="display:flex;gap:6px;">
+      <input type="number" name="limit" value="{{ limit }}" min="10" max="1000" style="width:70px;">
+      <button class="btn btn-outline btn-sm">刷新</button>
+    </form>
+    <form method="POST" action="/admin/logs/clear" style="display:inline" onsubmit="return confirm('确定清空所有日志？此操作不可撤销。')">
+      <button class="btn btn-outline btn-sm">🗑 清空</button>
+    </form>
+  </div>
+
+  {% if logs %}
+  <table id="logTable">
+    <thead>
+      <tr>
+        <th>时间</th>
+        <th>Key ID</th>
+        <th>模型</th>
+        <th style="text-align:right">输入 Tokens</th>
+        <th style="text-align:right">输出 Tokens</th>
+        <th style="text-align:right">延迟</th>
+        <th>状态</th>
+        <th>错误</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for log in logs %}
+      {% set ts = log.created_at if log.created_at is defined else log.ts %}
+      <tr data-model="{{ log.model }}" data-status="{{ log.status }}" data-keyid="{{ log.api_key_id }}">
+        <td class="log-ts" title="{{ ts | int | timestamp_to_str }}">{{ ts | int | ts_to_rel }}</td>
+        <td><code>{{ log.api_key_id }}</code></td>
+        <td class="log-model">{{ log.model }}</td>
+        <td class="log-tokens">{{ log.input_tokens | num_fmt }}</td>
+        <td class="log-tokens">{{ log.output_tokens | num_fmt }}</td>
+        <td class="log-latency">{{ log.latency_ms }}ms</td>
+        <td>
+          <span class="badge {{ 'badge-ok' if log.status == 'ok' else 'badge-error' }}">{{ log.status }}</span>
+        </td>
+        <td class="log-err" title="{{ log.error }}">{{ log.error or '-' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-icon">📭</div>
+    <div class="empty-text">暂无请求日志</div>
+    <div class="empty-hint">发送请求到 /v1/chat/completions 后会显示在这里</div>
+  </div>
+  {% endif %}
+</div>
+
+<script>
+function filterTable() {
+  const search = document.getElementById('searchInput').value.toLowerCase();
+  const status = document.getElementById('statusFilter').value;
+  const rows = document.querySelectorAll('#logTable tbody tr');
+  let visibleCount = 0;
+  rows.forEach(row => {
+    const model = (row.dataset.model || '').toLowerCase();
+    const keyid = (row.dataset.keyid || '').toLowerCase();
+    const stat = row.dataset.status || '';
+    const matchSearch = !search || model.includes(search) || keyid.includes(search);
+    const matchStatus = !status || stat === status;
+    if (matchSearch && matchStatus) {
+      row.style.display = '';
+      visibleCount++;
+    } else {
+      row.style.display = 'none';
+    }
+  });
+}
+
+// 标记 filter 激活状态
+document.getElementById('searchInput').addEventListener('input', function() {
+  this.classList.toggle('filter-active', this.value.length > 0);
+});
+document.getElementById('statusFilter').addEventListener('change', function() {
+  this.classList.toggle('filter-active', this.value.length > 0);
+});
+</script>
+</body>
+</html>
