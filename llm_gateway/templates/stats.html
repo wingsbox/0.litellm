@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>调用统计 · LLM Gateway</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+.summary-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:20px; }
+.stat-card { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:16px; text-align:center; }
+.stat-card .num { font-size:24px; font-weight:700; }
+.stat-card .label { font-size:11px; color:var(--muted); margin-top:4px; }
+.num-blue { color:var(--accent); } .num-green { color:var(--green); } .num-red { color:var(--red); } .num-purple { color:var(--purple); }
+
+.row { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
+.row-3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin-bottom:12px; }
+.chart-card { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:16px; }
+.chart-card h3 { font-size:13px; color:var(--muted); margin-bottom:10px; }
+.chart-card canvas { width:100% !important; height:200px !important; }
+.full-row { display:grid; grid-template-columns:1fr; margin-bottom:12px; }
+
+.bar { display:inline-block; height:8px; border-radius:4px; background:var(--accent); margin-left:8px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<nav class="nav">
+  <h1>🦐 LLM Gateway</h1>
+  <div class="links">
+    <a href="/admin">仪表盘</a>
+    <a href="/admin/providers">模型配置</a>
+    <a href="/admin/api-keys">API Keys</a>
+    <a href="/admin/stats" class="active">统计</a>
+    <a href="/admin/upstream">上游状态</a>
+    <a href="/admin/logs">日志</a>
+  </div>
+</nav>
+
+<div class="container">
+  <h2>📊 调用统计</h2>
+
+  <!-- 汇总卡片 -->
+  <div class="summary-grid">
+    <div class="stat-card">
+      <div class="num num-blue">{{ summary.total_calls | num_fmt }}</div>
+      <div class="label">总调用次数</div>
+    </div>
+    <div class="stat-card">
+      <div class="num num-green">{{ summary.total_tokens | num_fmt }}</div>
+      <div class="label">总 Token (in+out)</div>
+    </div>
+    <div class="stat-card">
+      <div class="num num-purple">{{ summary.avg_latency | num_fmt }}<span style="font-size:14px;font-weight:400;">ms</span></div>
+      <div class="label">平均延迟</div>
+    </div>
+    <div class="stat-card">
+      <div class="num num-green">{{ summary.success_rate }}%</div>
+      <div class="label">成功率</div>
+    </div>
+  </div>
+
+  <!-- 第一行: 趋势 + Token -->
+  <div class="row">
+    <div class="chart-card">
+      <h3>调用趋势（最近24h）</h3>
+      <canvas id="hourlyChart"></canvas>
+    </div>
+    <div class="chart-card">
+      <h3>Token 用量</h3>
+      <canvas id="tokenChart"></canvas>
+    </div>
+  </div>
+
+  <!-- 第二行: 延迟 -->
+  <div class="row">
+    <div class="chart-card">
+      <h3>平均延迟趋势（最近24h）</h3>
+      <canvas id="latencyChart"></canvas>
+    </div>
+    <div class="chart-card">
+      <h3>按 API Key</h3>
+      <canvas id="keyChart"></canvas>
+    </div>
+  </div>
+
+  <!-- 第三行: 三个模型图并排 -->
+  <div class="row-3">
+    <div class="chart-card">
+      <h3>API 模型（客户端请求）</h3>
+      <canvas id="apiModelChart"></canvas>
+    </div>
+    <div class="chart-card">
+      <h3>上游模型（实际调用）</h3>
+      <canvas id="upstreamModelChart"></canvas>
+    </div>
+    <div class="chart-card">
+      <h3>Token 用量 by Key</h3>
+      <canvas id="keyTokenChart"></canvas>
+    </div>
+  </div>
+
+  <!-- 明细表 -->
+  <div class="full-row">
+    <div class="chart-card">
+      <h3>按 API Key 明细</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>名称</th>
+            <th>API Key</th>
+            <th style="text-align:right">调用次数</th>
+            <th style="text-align:right">输入 Token</th>
+            <th style="text-align:right">输出 Token</th>
+            <th style="text-align:right">总 Token</th>
+            <th style="text-align:right">平均延迟</th>
+            <th style="text-align:center">成功/失败</th>
+            <th>用量</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for k in by_key %}
+          <tr>
+            <td>{{ k.key_name or '-' }}</td>
+            <td><span class="mono text-muted">{{ k.api_key[:20] }}…</span></td>
+            <td style="text-align:right;font-family:monospace">{{ k.call_count | num_fmt }}</td>
+            <td style="text-align:right;font-family:monospace">{{ k.input_tokens | num_fmt }}</td>
+            <td style="text-align:right;font-family:monospace">{{ k.output_tokens | num_fmt }}</td>
+            <td style="text-align:right;font-family:monospace">{{ k.total_tokens | num_fmt }}</td>
+            <td style="text-align:right;font-family:monospace">{{ k.avg_latency }}ms</td>
+            <td style="text-align:center"><span class="badge badge-ok">{{ k.ok_count }}</span> / <span class="badge badge-disabled">{{ k.error_count }}</span></td>
+            <td>
+              {% set pct = (k.call_count / summary.total_calls * 100) if summary.total_calls > 0 else 0 %}
+              <div class="bar" style="width:{{ pct|round(1) }}%;max-width:120px;"></div>
+            </td>
+          </tr>
+          {% endfor %}
+          {% if not by_key %}
+          <tr><td colspan="9"><div class="empty-state"><div class="empty-icon">📊</div><div class="empty-text">暂无数据</div><div class="empty-hint">发送请求后统计数据会显示在这里</div></div></td></tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+const stats = {{ stats_json | safe }};
+
+const chartDefaults = {
+  responsive: true, maintainAspectRatio: false,
+  plugins: { legend: { labels: { color: '#8b8fa3', font: { size: 11 } } } },
+  scales: {
+    x: { ticks: { color: '#8b8fa3', font: { size: 10 } }, grid: { color: '#2a2d37' } },
+    y: { ticks: { color: '#8b8fa3', font: { size: 10 } }, grid: { color: '#2a2d37' } }
+  }
+};
+
+new Chart(document.getElementById('hourlyChart'), {
+  type: 'bar',
+  data: {
+    labels: stats.hourly.map((h, i) => i + 'h'),
+    datasets: [{
+      label: '调用次数', data: stats.hourly.map(h => h.call_count),
+      backgroundColor: stats.hourly.map(h => h.call_count > 0 ? '#4f8cff80' : '#2a2d3740'),
+      borderColor: '#4f8cff', borderWidth: 1, borderRadius: 4
+    }]
+  },
+  options: { ...chartDefaults }
+});
+
+new Chart(document.getElementById('tokenChart'), {
+  type: 'doughnut',
+  data: {
+    labels: ['输入 Token', '输出 Token'],
+    datasets: [{
+      data: [stats.summary.total_input, stats.summary.total_output],
+      backgroundColor: ['#4f8cff', '#3ecf8e'],
+      borderColor: '#1a1d27', borderWidth: 2
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { labels: { color: '#e4e6eb', font: { size: 12 } } } }
+  }
+});
+
+new Chart(document.getElementById('latencyChart'), {
+  type: 'line',
+  data: {
+    labels: stats.hourly.map((h, i) => i + 'h'),
+    datasets: [{
+      label: '平均延迟(ms)', data: stats.hourly.map(h => h.avg_latency),
+      borderColor: '#a855f7', backgroundColor: '#a855f740', fill: true, tension: 0.3, pointRadius: 3
+    }]
+  },
+  options: { ...chartDefaults }
+});
+
+new Chart(document.getElementById('apiModelChart'), {
+  type: 'bar',
+  data: {
+    labels: stats.by_api_model.map(m => m.model),
+    datasets: [{
+      label: '调用次数', data: stats.by_api_model.map(m => m.call_count),
+      backgroundColor: '#3b82f680', borderColor: '#3b82f6', borderWidth: 1, borderRadius: 4
+    }]
+  },
+  options: { ...chartDefaults, indexAxis: 'y' }
+});
+
+new Chart(document.getElementById('upstreamModelChart'), {
+  type: 'bar',
+  data: {
+    labels: stats.by_upstream_model.map(m => m.model),
+    datasets: [{
+      label: '调用次数', data: stats.by_upstream_model.map(m => m.call_count),
+      backgroundColor: '#10b98180', borderColor: '#10b981', borderWidth: 1, borderRadius: 4
+    }]
+  },
+  options: { ...chartDefaults, indexAxis: 'y' }
+});
+
+new Chart(document.getElementById('keyChart'), {
+  type: 'bar',
+  data: {
+    labels: stats.by_key.map(k => k.key_name || k.api_key.slice(0, 12) + '…'),
+    datasets: [{
+      label: '调用次数', data: stats.by_key.map(k => k.call_count),
+      backgroundColor: '#8b5cf680', borderColor: '#8b5cf6', borderWidth: 1, borderRadius: 4
+    }]
+  },
+  options: { ...chartDefaults, indexAxis: 'y' }
+});
+
+new Chart(document.getElementById('keyTokenChart'), {
+  type: 'bar',
+  data: {
+    labels: stats.by_key.map(k => k.key_name || k.api_key.slice(0, 12) + '…'),
+    datasets: [
+      { label: '输入', data: stats.by_key.map(k => k.input_tokens), backgroundColor: '#4f8cff80', borderColor: '#4f8cff', borderWidth: 1, borderRadius: 4 },
+      { label: '输出', data: stats.by_key.map(k => k.output_tokens), backgroundColor: '#3ecf8e80', borderColor: '#3ecf8e', borderWidth: 1, borderRadius: 4 }
+    ]
+  },
+  options: { ...chartDefaults, indexAxis: 'y' }
+});
+</script>
+</body>
+</html>
