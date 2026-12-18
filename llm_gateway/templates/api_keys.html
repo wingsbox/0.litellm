@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API Keys · LLM Gateway</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+.key-display { font-family:'Cascadia Code','Fira Code',Consolas,monospace; font-size:12px; color:var(--muted); }
+.model-tag { display:inline-block; padding:2px 6px; margin:1px; background:var(--bg); border:1px solid var(--border); border-radius:4px; font-size:11px; }
+.toast .key-copy { font-family:'Cascadia Code','Fira Code',Consolas,monospace; background:#000; padding:8px 12px; border-radius:6px; margin:8px 0; font-size:12px; overflow-wrap:break-word; }
+.toast-close { float:right; cursor:pointer; color:var(--muted); font-size:16px; }
+</style>
+</head>
+<body>
+<nav class="nav">
+  <h1>🦐 LLM Gateway</h1>
+  <div class="links">
+    <a href="/admin">仪表盘</a>
+    <a href="/admin/providers">模型配置</a>
+    <a href="/admin/api-keys" class="active">API Keys</a>
+    <a href="/admin/stats">统计</a>
+    <a href="/admin/upstream">上游状态</a>
+    <a href="/admin/logs">日志</a>
+  </div>
+</nav>
+
+<div class="container">
+  <h2>🔑 API Keys 管理</h2>
+
+  <div class="form-section">
+    <h3>创建新 Key</h3>
+    <form method="POST" action="/admin/api-keys/create" id="keyForm">
+      <div class="form-row">
+        <div class="form-group" style="flex:1.5">
+          <label>名称 <span style="color:var(--red)">*</span></label>
+          <input type="text" name="name" placeholder="例: 小龙虾的APP" required>
+        </div>
+        <div class="form-group" style="flex:2">
+          <label>允许模型（逗号分隔，留空=全部）</label>
+          <input type="text" name="models" placeholder="sensenova-glm-5.2, deepseek-v4-flash">
+        </div>
+        <div class="form-group" style="flex:0.8">
+          <label>RPM 限制（0=不限）</label>
+          <input type="number" name="rpm_limit" value="0" min="0">
+        </div>
+        <div class="form-group" style="flex:0.8">
+          <label>TPM 限制（0=不限）</label>
+          <input type="number" name="tpm_limit" value="0" min="0">
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary">创建 Key</button>
+    </form>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>名称</th>
+        <th>API Key</th>
+        <th>允许模型</th>
+        <th>RPM</th>
+        <th>状态</th>
+        <th>创建时间</th>
+        <th>操作</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for k in keys %}
+      <tr>
+        <td><strong>{{ k.name }}</strong></td>
+        <td>
+          <span class="key-display" id="key-{{ k.key_id }}" title="{{ k.api_key }}">{{ k.api_key[:20] }}…</span>
+        </td>
+        <td>
+          {% for m in k.models_display.split(", ") %}
+            <span class="model-tag">{{ m }}</span>
+          {% endfor %}
+        </td>
+        <td class="mono">{{ k.rpm_limit if k.rpm_limit > 0 else '不限' }}</td>
+        <td>
+          <span class="badge {{ 'badge-ok' if k.enabled else 'badge-disabled' }}">
+            {{ '启用' if k.enabled else '禁用' }}
+          </span>
+        </td>
+        <td style="font-size:12px;color:var(--muted);" title="{{ k.created_at | int | timestamp_to_str }}">
+          {{ k.created_at | int | ts_to_rel }}
+        </td>
+        <td>
+          <div class="flex gap-8">
+            <form method="POST" action="/admin/api-keys/{{ k.key_id }}/toggle" style="display:inline">
+              <button class="btn btn-sm btn-outline">{{ '禁用' if k.enabled else '启用' }}</button>
+            </form>
+            <button class="btn btn-sm btn-outline" onclick="copyKey('{{ k.api_key }}')" title="复制到剪贴板">📋 复制</button>
+            <form method="POST" action="/admin/api-keys/{{ k.key_id }}/delete" style="display:inline" onsubmit="return confirm('确定删除「{{ k.name }}」?')">
+              <button class="btn btn-sm btn-danger">删除</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+      {% if not keys %}
+      <tr><td colspan="7"><div class="empty-state"><div class="empty-icon">🔑</div><div class="empty-text">暂无 API Key</div><div class="empty-hint">创建一个 Key 后即可调用 /v1/chat/completions</div></div></td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+<div id="toast" class="toast">
+  <span class="toast-close" onclick="hideToast()">✕</span>
+  <div id="toastMsg"></div>
+</div>
+
+<script>
+const form = document.getElementById('keyForm');
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(form);
+  const res = await fetch('/admin/api-keys/create', { method:'POST', body:fd });
+  const data = await res.json();
+  if (data.success) {
+    showToast(`✅ ${data.message}<br><div class="key-copy">${data.api_key}</div><div style="font-size:12px;color:var(--muted)">⚠️ 请复制保存，关闭后不再显示</div>`);
+    form.reset();
+    const closeBtn = document.querySelector('.toast-close');
+    closeBtn.onclick = () => { hideToast(); location.reload(); };
+    // 10 秒后自动关闭并刷新
+    setTimeout(() => { hideToast(); location.reload(); }, 10000);
+  } else {
+    showToast('❌ 创建失败');
+  }
+});
+
+let toastTimeout = null;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  document.getElementById('toastMsg').innerHTML = msg;
+  t.classList.add('show');
+  if (toastTimeout) clearTimeout(toastTimeout);
+}
+function hideToast() {
+  document.getElementById('toast').classList.remove('show');
+  if (toastTimeout) { clearTimeout(toastTimeout); toastTimeout = null; }
+}
+
+function copyKey(key) {
+  navigator.clipboard.writeText(key).then(() => {
+    showToast('✅ 已复制到剪贴板<div style="margin-top:8px;font-family:monospace;font-size:12px;color:var(--muted)">' + key + '</div>');
+    toastTimeout = setTimeout(hideToast, 5000);
+  }).catch(() => {
+    const ta = document.createElement('textarea');
+    ta.value = key; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); document.body.removeChild(ta);
+    showToast('✅ 已复制<div style="margin-top:8px;font-size:12px;color:var(--muted)">' + key + '</div>');
+    toastTimeout = setTimeout(hideToast, 5000);
+  });
+}
+</script>
+</body>
+</html>
