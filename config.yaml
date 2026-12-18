@@ -1,0 +1,103 @@
+model_list:
+  - model_name: thirdeye-7b
+    litellm_params:
+      model: ollama/my-thirdeye-7b:latest
+      api_base: http://localhost:11434
+      api_key: dummy
+      stream: false
+
+  - model_name: sensenova-glm-5.2
+    litellm_params:
+      model: openai/glm-5.2
+      api_base: https://token.sensenova.cn/v1
+      api_key: YOUR_API_KEY_HERE
+      rpm: 1
+
+  - model_name: sensenova-6.8-flash-lite
+    litellm_params:
+      model: openai/sensenova-6.8-flash-lite
+      api_base: https://token.sensenova.cn/v1
+      api_key: YOUR_API_KEY_HERE
+
+  - model_name: deepseek-v4-flash
+    litellm_params:
+      model: deepseek/deepseek-v4-flash
+      api_base: https://token.sensenova.cn/v1/chat/completions
+      api_key: YOUR_API_KEY_HERE
+      rpm: 5
+
+  - model_name: sensenova-u1-fast
+    litellm_params:
+      model: openai/sensenova-u1-fast
+      api_base: https://token.sensenova.cn/v1
+      api_key: YOUR_API_KEY_HERE
+      rpm: 1
+
+  - model_name: llama3.1-8b
+    litellm_params:
+      model: ollama/llama3.1:8b
+      api_base: http://localhost:11434
+      api_key: dummy
+
+  - model_name: qwen2.5-7b
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://localhost:11434
+      api_key: dummy
+
+  - model_name: deepseek-v2-16b
+    litellm_params:
+      model: ollama/deepseek-v2:16b
+      api_base: http://localhost:11434
+      api_key: dummy
+
+  - model_name: deepseek-ocr
+    litellm_params:
+      model: ollama/deepseek-ocr:latest
+      api_base: http://localhost:11434
+      api_key: dummy
+
+  - model_name: gemma3-27b-cloud
+    litellm_params:
+      model: ollama/gemma3:27b-cloud
+      api_base: http://localhost:11434
+      api_key: dummy
+
+  - model_name: openrouter-nemotron-cwc
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
+      api_base: https://openrouter.ai/api/v1
+      api_key: YOUR_API_KEY_HERE
+      rpm: 5
+
+router_settings:
+  allowed_fails: 2
+  cooldown_time: 10
+  routing_strategy: simple-shuffle
+  optional_pre_call_checks:
+    - enforce_model_rate_limits
+  fallbacks:
+    - sensenova-glm-5.2:
+        - deepseek-v4-flash
+        - sensenova-6.8-flash-lite
+
+    - deepseek-v4-flash:
+        - sensenova-6.8-flash-lite
+        - sensenova-glm-5.2
+
+    - sensenova-6.8-flash-lite:
+        - deepseek-v4-flash
+        - sensenova-glm-5.2
+
+    - thirdeye-7b:
+        - deepseek-v2-16b
+        - llama3.1-8b
+
+general_settings:
+  master_key: YOUR_MASTER_KEY_HERE
+  store_model_in_db: false
+  disable_spend_logs: false
+
+litellm_settings:
+  drop_params: true
+  num_retries: 0
