@@ -1,0 +1,225 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LLM Gateway · 仪表盘</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+.hero { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-bottom:24px; }
+.stat-card {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:var(--radius); padding:20px;
+  display:flex; align-items:center; gap:16px;
+}
+.stat-card .stat-icon { font-size:24px; width:48px; height:48px; display:flex; align-items:center; justify-content:center; background:rgba(79,140,255,.1); border-radius:10px; flex-shrink:0; }
+.stat-card .stat-num { font-size:28px; font-weight:700; color:var(--accent); line-height:1.2; }
+.stat-card .stat-label { font-size:12px; color:var(--muted); margin-top:2px; }
+
+.quick-links { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; }
+.quick-link {
+  display:flex; align-items:center; gap:12px;
+  padding:16px 20px; background:var(--card);
+  border:1px solid var(--border); border-radius:var(--radius);
+  text-decoration:none; color:var(--text);
+  transition:border-color .2s, background .15s;
+}
+.quick-link:hover { border-color:var(--accent); background:var(--card-hover); text-decoration:none; }
+.quick-link .ql-icon { font-size:20px; }
+.quick-link .ql-text { flex:1; }
+.quick-link .ql-title { font-size:14px; font-weight:600; margin-bottom:2px; }
+.quick-link .ql-desc { font-size:12px; color:var(--muted); }
+.quick-link .ql-arrow { color:var(--muted); font-size:16px; }
+
+.info-box { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:20px; margin-top:20px; }
+.info-box h3 { font-size:14px; margin-bottom:10px; color:var(--muted); }
+.info-box code { display:block; background:#000; padding:10px 14px; border-radius:8px; font-size:12px; color:var(--green); overflow-x:auto; margin-top:6px; }
+
+.mode-switch {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:var(--radius); padding:16px 20px; margin-bottom:20px;
+  display:flex; align-items:center; justify-content:space-between; gap:16px;
+}
+.mode-switch .ms-label { font-size:14px; font-weight:600; white-space:nowrap; }
+.mode-switch .ms-desc { font-size:12px; color:var(--muted); margin-top:2px; }
+.mode-switch .ms-right { display:flex; align-items:center; gap:12px; white-space:nowrap; }
+.mode-switch .ms-val { font-size:12px; color:var(--accent); font-weight:600; min-width:48px; text-align:right; }
+
+/* Toggle switch */
+.toggle { position:relative; display:inline-block; width:48px; height:24px; flex-shrink:0; }
+.toggle input { opacity:0; width:0; height:0; }
+.toggle .slider {
+  position:absolute; cursor:pointer; inset:0;
+  background:var(--border); border-radius:24px;
+  transition:.3s;
+}
+.toggle .slider:before {
+  content:""; position:absolute; height:18px; width:18px;
+  left:3px; bottom:3px; background:var(--muted);
+  border-radius:50%; transition:.3s;
+}
+.toggle input:checked + .slider { background:var(--accent); }
+.toggle input:checked + .slider:before { transform:translateX(24px); background:#fff; }
+
+</style>
+</head>
+<body>
+<nav class="nav">
+  <h1>🦐 LLM Gateway</h1>
+  <div class="links">
+    <a href="/admin" class="active">仪表盘</a>
+    <a href="/admin/providers">模型配置</a>
+    <a href="/admin/api-keys">API Keys</a>
+    <a href="/admin/stats">统计</a>
+    <a href="/admin/upstream">上游状态</a>
+    <a href="/admin/logs">日志</a>
+  </div>
+</nav>
+
+<div class="container">
+
+  <!-- Model List Mode Toggle -->
+  <div class="mode-switch">
+    <div>
+      <div class="ms-label">📋 模型列表</div>
+      <div class="ms-desc">控制模型列表接口返回全部模型还是仅虚拟模型</div>
+    </div>
+    <div class="ms-right">
+      <span class="ms-val" id="modeVal">全部</span>
+      <label class="toggle">
+        <input type="checkbox" id="modeToggle" {% if model_list_mode == 'all' %}checked{% endif %}>
+        <span class="slider"></span>
+      </label>
+      <span class="ms-val" id="modeHint" style="color:var(--muted);font-weight:400">仅虚拟</span>
+    </div>
+  </div>
+
+  <!-- Fallback Chain Info -->
+  <div class="mode-switch" style="margin-top:8px">
+    <div>
+      <div class="ms-label">🔗 最长链数</div>
+      <div class="ms-desc">num_retries={{ num_retries }} · {{ chain_detail }}</div>
+    </div>
+    <div class="ms-right">
+      <span class="ms-val" style="font-size:1.2em;font-weight:700;color:var(--accent)">{{ max_chain }}</span>
+      <span class="ms-val" style="color:var(--muted);font-weight:400">跳</span>
+    </div>
+  </div>
+
+  <div class="hero">
+    <div class="stat-card">
+      <div class="stat-icon">🔌</div>
+      <div>
+        <div class="stat-num">{{ provider_count }}</div>
+        <div class="stat-label">上游模型</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🔑</div>
+      <div>
+        <div class="stat-num">{{ key_count }}</div>
+        <div class="stat-label">API Keys</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">📋</div>
+      <div>
+        <div class="stat-num">{{ log_count }}</div>
+        <div class="stat-label">最近日志</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>快捷操作</h2>
+    <div class="quick-links">
+      <a class="quick-link" href="/admin/api-keys">
+        <span class="ql-icon">🔑</span>
+        <div class="ql-text">
+          <div class="ql-title">管理 API Keys</div>
+          <div class="ql-desc">创建、启停、删除客户端 Key</div>
+        </div>
+        <span class="ql-arrow">→</span>
+      </a>
+      <a class="quick-link" href="/admin/providers">
+        <span class="ql-icon">⚙️</span>
+        <div class="ql-text">
+          <div class="ql-title">管理上游模型</div>
+          <div class="ql-desc">配置 Provider、限流、Fallback</div>
+        </div>
+        <span class="ql-arrow">→</span>
+      </a>
+      <a class="quick-link" href="/admin/logs">
+        <span class="ql-icon">📊</span>
+        <div class="ql-text">
+          <div class="ql-title">请求日志</div>
+          <div class="ql-desc">查看调用记录、用量、错误</div>
+        </div>
+        <span class="ql-arrow">→</span>
+      </a>
+      <a class="quick-link" href="/admin/export">
+        <span class="ql-icon">📦</span>
+        <div class="ql-text">
+          <div class="ql-title">导出配置</div>
+          <div class="ql-desc">导出 Provider 和 Key 为 JSON</div>
+        </div>
+        <span class="ql-arrow">→</span>
+      </a>
+    </div>
+  </div>
+
+  <div class="info-box">
+    <h3>📡 OpenAI 兼容接口</h3>
+    <p style="font-size:13px;color:var(--muted);">Chat Completions：</p>
+    <code>POST http://localhost:4004/v1/chat/completions</code>
+    <p style="font-size:13px;color:var(--muted);margin-top:10px;">请求示例：</p>
+    <code>curl http://localhost:4004/v1/chat/completions \<br>
+&nbsp;&nbsp;&nbsp;&nbsp;-H "Authorization: Bearer YOUR_API_KEY" \<br>
+&nbsp;&nbsp;&nbsp;&nbsp;-H "Content-Type: application/json" \<br>
+&nbsp;&nbsp;&nbsp;&nbsp;-d '{"model":"sensenova-glm-5.2","messages":[{"role":"user","content":"你好"}]}'</code>
+  </div>
+</div>
+
+<script>
+const toggle = document.getElementById('modeToggle');
+const modeVal = document.getElementById('modeVal');
+const modeHint = document.getElementById('modeHint');
+
+// Set initial state
+function updateLabel() {
+  const isAll = toggle.checked;
+  modeVal.textContent = isAll ? '全部' : '仅虚拟';
+  modeHint.textContent = isAll ? '仅虚拟' : '全部';
+}
+updateLabel();
+
+toggle.addEventListener('change', async () => {
+  const mode = toggle.checked ? 'all' : 'virtual';
+  const auth = btoa('admin:YOUR_ADMIN_PASSWORD');
+  try {
+    const res = await fetch('/admin/api/model-list-mode', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Basic ' + auth
+      },
+      body: JSON.stringify({ mode })
+    });
+    if (res.ok) {
+      updateLabel();
+    } else {
+      const data = await res.json();
+      alert('切换失败: ' + (data.detail || res.statusText));
+      toggle.checked = toggle.checked === false;  // revert
+      updateLabel();
+    }
+  } catch (e) {
+    alert('网络错误: ' + e.message);
+    toggle.checked = !toggle.checked;  // revert
+    updateLabel();
+  }
+});
+</script>
+
+</body>
+</html>
