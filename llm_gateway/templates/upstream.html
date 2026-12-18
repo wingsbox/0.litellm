@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>上游状态 · LLM Gateway</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+h2 { font-size:16px; margin-bottom:4px; }
+.sub { font-size:12px; color:var(--muted); margin-bottom:16px; }
+.status-bar { display:flex; align-items:center; gap:10px; margin-bottom:16px; flex-wrap:wrap; }
+.sc { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:8px 14px; display:flex; align-items:center; gap:8px; }
+.sc .num { font-size:18px; font-weight:700; }
+.sc .label { font-size:11px; color:var(--muted); }
+
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px; }
+.ucard {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:var(--radius); padding:16px; position:relative; overflow:hidden;
+  transition:border-color .15s, background .15s;
+}
+.ucard:hover { border-color:rgba(79,140,255,.4); background:var(--card-hover); }
+.ucard-name { font-size:15px; font-weight:600; margin:8px 0 4px; }
+.ucard-lm { font-size:11px; color:var(--muted); font-family:monospace; margin-bottom:10px; }
+.ucard-row { display:flex; justify-content:space-between; font-size:12px; margin-top:5px; }
+.ucard-row .k { color:var(--muted); }
+.err-box { font-size:11px; font-family:monospace; margin-top:8px; padding:6px 8px; border-radius:4px; word-break:break-all; max-height:50px; overflow:hidden; }
+
+.test-btn {
+  font-size:11px; padding:3px 10px; border-radius:4px;
+  border:1px solid var(--border); background:rgba(62,207,142,.12);
+  color:var(--green); cursor:pointer; font-weight:600; transition:all .2s;
+}
+.test-btn:hover { background:rgba(62,207,142,.25); }
+.test-btn:disabled { opacity:.5; cursor:not-allowed; }
+.test-result { font-size:11px; margin-top:6px; padding:4px 8px; border-radius:4px; font-family:monospace; word-break:break-all; }
+.test-result img { display:block; margin-top:8px; max-width:200px; max-height:200px; border-radius:6px; border:1px solid var(--border); }
+.test-result.ok { color:var(--green); background:rgba(62,207,142,.08); }
+.test-result.fail { color:var(--red); background:rgba(239,68,68,.08); }
+</style>
+</head>
+<body>
+<nav class="nav">
+  <h1>🦐 LLM Gateway</h1>
+  <div class="links">
+    <a href="/admin">仪表盘</a>
+    <a href="/admin/providers">模型配置</a>
+    <a href="/admin/api-keys">API Keys</a>
+    <a href="/admin/stats">统计</a>
+    <a href="/admin/upstream" class="active">上游状态</a>
+    <a href="/admin/logs">日志</a>
+  </div>
+</nav>
+
+<div class="container">
+  <h2>上游 Provider 状态</h2>
+  <p class="sub">基于真实调用结果 · 自动刷新间隔 30 秒</p>
+
+  <div class="status-bar">
+    <div class="sc"><span class="num text-green">{{ counts.ok }}</span><span class="label">正常</span></div>
+    <div class="sc"><span class="num text-red">{{ counts.error }}</span><span class="label">错误</span></div>
+    <div class="sc"><span class="num text-yellow">{{ counts.rpm_busy }}</span><span class="label">RPM 繁忙</span></div>
+    <div class="sc"><span class="num" style="color:var(--orange)">{{ counts.tpm_exceeded }}</span><span class="label">TPM 超限</span></div>
+    <div class="sc"><span class="num text-red">{{ counts.invalid }}</span><span class="label">无效</span></div>
+    <div class="sc"><span class="num text-cyan">{{ counts.timeout }}</span><span class="label">超时</span></div>
+    <div class="sc"><span class="num text-muted">{{ counts.unknown }}</span><span class="label">未知</span></div>
+    <button id="refreshToggle" onclick="toggleAutoRefresh()" style="margin-left:auto;font-size:12px;padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--muted);cursor:pointer;font-weight:600;transition:all .2s;white-space:nowrap">
+      ⏸ 自动刷新: 关
+    </button>
+  </div>
+
+  <div class="grid">
+    {% for u in upstreams %}
+    <div class="ucard">
+      <div class="ucard-row">
+        <span class="badge" style="background:{% if u.status=='ok' %}rgba(62,207,142,.15){% elif u.status=='error' %}rgba(239,68,68,.15){% elif u.status=='rpm_busy' %}rgba(245,158,11,.15){% elif u.status=='tpm_exceeded' %}rgba(249,115,22,.15){% elif u.status=='invalid' %}rgba(239,68,68,.15){% elif u.status=='timeout' %}rgba(6,182,212,.15){% else %}rgba(139,143,163,.15){% endif %};color:{% if u.status=='ok' %}var(--green){% elif u.status=='error' %}var(--red){% elif u.status=='rpm_busy' %}var(--yellow){% elif u.status=='tpm_exceeded' %}var(--orange){% elif u.status=='invalid' %}var(--red){% elif u.status=='timeout' %}var(--cyan){% else %}var(--muted){% endif %};">{{ u.status }}</span>
+        <span class="k" title="{{ ts_to_str(u.updated_at) }}">{{ ts_to_str(u.updated_at) }}</span>
+      </div>
+      <div class="ucard-name">{{ u.model_name }}{% if u.get('model_type') == 1 %} <span class="badge badge-purple">生图</span>{% endif %}</div>
+      <div class="ucard-lm">{{ u.litellm_model }}</div>
+      <div class="ucard-row"><span class="k">总调用</span><span>{{ u.total_calls | num_fmt }}</span></div>
+      <div class="ucard-row"><span class="k">成功 / 失败</span><span>{{ u.ok_calls }} / {{ u.error_calls }}</span></div>
+      {% if u.rpm_auto and u.rpm_auto == 1 and u.current_rpm is not none %}
+      <div class="ucard-row"><span class="k">RPM</span><span>
+        {% if u.current_rpm == 0 %}<span style="color:var(--accent)">不限制</span>
+        {% else %}<span class="text-yellow">{{ u.current_rpm }}</span>{% endif %}
+        {% if u.original_rpm and u.original_rpm > 0 %}<span class="text-muted">/ {{ u.original_rpm }}</span>{% endif %}
+        {% if u.success_counter is not none %}<span class="text-green"> +{{ u.success_counter }}/5</span>{% endif %}
+      </span></div>
+      {% endif %}
+      <div class="ucard-row"><span class="k">平均延迟</span><span>{{ u.avg_latency_ms }} ms</span></div>
+      {% if u.last_ok_ts %}<div class="ucard-row"><span class="k">最近成功</span><span class="text-muted">{{ ts_to_str(u.last_ok_ts) }}</span></div>{% endif %}
+      {% if u.last_error_ts %}<div class="ucard-row"><span class="k">最近失败</span><span class="text-muted">{{ ts_to_str(u.last_error_ts) }}</span></div>{% endif %}
+      {% if u.last_error %}<div class="err-box" style="color:var(--red);background:rgba(239,68,68,.06);">{{ u.last_error }}</div>{% endif %}
+      {% if u.last_error_code %}<div class="err-box" style="color:var(--yellow);background:rgba(245,158,11,.06);">HTTP {{ u.last_error_code }}</div>{% endif %}
+      <div class="flex items-center gap-8 mt-8">
+        <button class="test-btn" onclick="testUpstream({{ u.provider_id }}, this)" id="tbtn_{{ u.provider_id }}">🧪 测试</button>
+        {% if u.rpm_auto and u.rpm_auto == 1 %}
+        <button class="test-btn" style="background:rgba(245,158,11,.12);color:var(--yellow);border-color:rgba(245,158,11,.3)" onclick="clearAutoTune({{ u.provider_id }}, this)" id="cbtn_{{ u.provider_id }}">🧹 清理</button>
+        {% endif %}
+        <div id="tresult_{{ u.provider_id }}" class="test-result"></div>
+      </div>
+    </div>
+    {% endfor %}
+    {% if not upstreams %}
+    <div style="grid-column:1/-1;">
+      <div class="empty-state">
+        <div class="empty-icon">🔌</div>
+        <div class="empty-text">暂无数据</div>
+        <div class="empty-hint">请先发起一些 API 调用，状态会自动更新</div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+<script>
+let autoRefreshTimer = null;
+
+function toggleAutoRefresh() {
+  const btn = document.getElementById('refreshToggle');
+  if (autoRefreshTimer) {
+    clearInterval(autoRefreshTimer); autoRefreshTimer = null;
+    btn.textContent = '⏸ 自动刷新: 关';
+    btn.style.background = 'var(--card)'; btn.style.color = 'var(--muted)';
+    localStorage.setItem('upstream_autorefresh', 'off');
+  } else {
+    autoRefreshTimer = setInterval(() => location.reload(), 30000);
+    btn.textContent = '▶ 自动刷新: 30s';
+    btn.style.background = 'rgba(62,207,142,.12)'; btn.style.color = 'var(--green)';
+    localStorage.setItem('upstream_autorefresh', 'on');
+  }
+}
+function initAutoRefresh() {
+  if (localStorage.getItem('upstream_autorefresh') === 'on') toggleAutoRefresh();
+}
+document.addEventListener('DOMContentLoaded', initAutoRefresh);
+
+function testUpstream(pid, btnEl) {
+  const resEl = document.getElementById('tresult_' + pid);
+  btnEl.disabled = true; btnEl.textContent = '⏳ 测试中...';
+  resEl.textContent = ''; resEl.className = 'test-result';
+  fetch('/admin/providers/' + pid + '/test', { method: 'POST' })
+    .then(r => r.json())
+    .then(d => {
+      if (d.status === 'ok') {
+        let html = '✅ ' + (d.detail || ('可用 (' + (d.latency_ms||'') + 'ms)'));
+        if (d.preview_url) {
+          html += '<img src="' + d.preview_url + '" alt="preview" />';
+        }
+        resEl.innerHTML = html;
+        resEl.className = 'test-result ok';
+      } else {
+        const code = d.code ? ' HTTP ' + d.code : '';
+        resEl.textContent = '❌ 失败' + code + ': ' + d.detail;
+        resEl.className = 'test-result fail';
+      }
+    })
+    .catch(e => {
+      resEl.textContent = '❌ 请求失败: ' + e;
+      resEl.className = 'test-result fail';
+    })
+    .finally(() => { btnEl.disabled = false; btnEl.textContent = '🧪 测试'; });
+}
+
+function clearAutoTune(pid, btnEl) {
+  if (!confirm('确定清理该模型的自动 RPM 记录？\n（将重置为原始 RPM 值并关闭自动模式）')) return;
+  const resEl = document.getElementById('tresult_' + pid);
+  btnEl.disabled = true; btnEl.textContent = '⏳ 清理中...';
+  fetch('/admin/auto-tune/' + pid + '/reset', { method: 'POST' })
+    .then(r => r.json())
+    .then(d => {
+      if (d.status === 'ok') {
+        resEl.textContent = '✅ ' + (d.message || '已清理');
+        resEl.className = 'test-result ok';
+        setTimeout(() => location.reload(), 1200);
+      } else {
+        resEl.textContent = '❌ ' + (d.detail || '失败');
+        resEl.className = 'test-result fail';
+      }
+    })
+    .catch(e => {
+      resEl.textContent = '❌ ' + e;
+      resEl.className = 'test-result fail';
+    })
+    .finally(() => { btnEl.disabled = false; btnEl.textContent = '🧹 清理'; });
+}
+</script>
+</body>
+</html>
